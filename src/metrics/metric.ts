@@ -1,5 +1,5 @@
 class Monitor {
-    private memory: any; // Assuming memory is an object with a 'current' property
+    private memory: any; // Assuming memory is the Memory instance
     private hits: number;
     private references: number;
     private evictions: number;
@@ -7,6 +7,13 @@ class Monitor {
   
     constructor(memory: any) {
       this.memory = memory;
+      this.hits = 0;
+      this.references = 0;
+      this.evictions = 0;
+      this.accessTime = 0;
+    }
+  
+    reset(): void {
       this.hits = 0;
       this.references = 0;
       this.evictions = 0;
@@ -38,7 +45,7 @@ class Monitor {
     }
   
     memoryConsumption(): Number {
-      return this.memory.current;
+      return this.memory.getCurrentMemory();
     }
   
     // latency(): number {
@@ -46,7 +53,7 @@ class Monitor {
     // }
   
     fillRate(): string {
-      return ((1.0 * this.memory.current) / this.memory.maxmemory).toFixed(3);
+      return ((1.0 * this.memory.getCurrentMemory()) / this.memory.maxmemory).toFixed(3);
     }
   
     evictionRate(): string {
@@ -57,4 +64,4 @@ class Monitor {
       // Implement show logic here
     }
   }
-  export default Monitor; 
+  export default Monitor; 

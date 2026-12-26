@@ -1,20 +1,11 @@
 import Policy from './base';
-interface FIFOOptions {
-    memory: any;
-    monitor: any;
-    logger: any;
-}
-declare class FIFO extends Policy {
-    private queue;
-    private memory;
-    private monitor;
-    private logger;
-    private keyStore;
-    constructor(options: FIFOOptions);
-    safe(data: any): Boolean;
-    keys(): string[];
-    get(key: string): any | string;
-    put(key: string, data: any): Promise<void>;
-    evict(): Promise<void>;
+import EntryList from './dbl';
+import Entry from '../util/entry';
+declare class FIFO<K = any, V = any> extends Policy<K, V> {
+    protected order: EntryList<K, V>;
+    constructor(name?: string);
+    onAdd(entry: Entry<K, V>): void;
+    onDelete(entry: Entry<K, V>): void;
+    victim(): Entry<K, V> | null;
 }
 export default FIFO;

@@ -1,9 +1,10 @@
-declare class Node<T> {
-    key: any;
-    value: T;
-    time: number;
-    prev: Node<T> | null;
-    next: Node<T> | null;
-    constructor(key: any, value: T, time?: number);
+import Entry from '../util/entry';
+declare class EntryList<K, V> {
+    private head;
+    private tail;
+    first(): Entry<K, V> | null;
+    empty(): boolean;
+    push(entry: Entry<K, V>): void;
+    remove(entry: Entry<K, V>): void;
 }
-export default Node;
+export default EntryList;

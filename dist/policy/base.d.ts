@@ -1,10 +1,11 @@
-declare class Policy {
+import Entry from '../util/entry';
+declare abstract class Policy<K = any, V = any> {
     private name;
     constructor(name: string);
     type(): string;
-    get(...args: any[]): any;
-    put(...args: any[]): any;
-    safe(...args: any[]): any;
-    evict(...args: any[]): void;
+    onAdd(_entry: Entry<K, V>): void;
+    onHit(_entry: Entry<K, V>): void;
+    onDelete(_entry: Entry<K, V>): void;
+    abstract victim(): Entry<K, V> | null;
 }
 export default Policy;

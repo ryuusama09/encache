@@ -6,7 +6,7 @@
 ![GitHub commit activity (branch)](https://img.shields.io/github/commit-activity/m/ryuusama09/encache/main)
 
 
-#### A lightweight , Inmemory Async Cache for your Nodejs Server. <br/>
+#### A lightweight , Inmemory Cache for your Nodejs Server. <br/>
 1. Quick replacement for inmemory caches like memcache or redis
 2. No need to setup a cache server 
 3. 2 lines of code required to setup the cache 
@@ -44,7 +44,7 @@ The cache can be initiated by providing a set of options which are not compulsor
 const options = {
   size : 5000,
   policy : "LRU",
-  compression "none"
+  expiry : 60000 // time to live in milliseconds, leave it out to never expire
 }
 const store = new Cache(options)
 ```
@@ -68,37 +68,24 @@ const store = new Cache({})
 ```js
 store.setPolicy('FIFO')
 ```
-#### When you set the policy to ttl , you can set the time to live for the 
-#### cache elements in milliseconds 
+### 4. Set the time to live
+#### One time to live (in milliseconds) is shared by every key, and it works with any policy.
+#### It counts from the last time a key was written. If you use the TTL policy without setting one, it is one hour.
 ```js
- //set the volatility to 1000 ms  
+ //every key expires 1000 ms after it was written
  store.setTTL(1000)
 ```
 
-### 4. Set the cache Compression mode
-The cache provides an option to compress the data to improve 
-memory efficiency . It currently has two options 
-1. LZ4 -> works well for partially random or non random data . 
-2. Default ( No compression)   
-```js
- store.setCompression('LZ4')
-```  
-
 ### 5. Usage of cache methods to manage your data store
- 1. The get method is an async method used to fetch the data stored on a key. It returns data.
+ 1. The get method returns the data stored on a key, or `'key not found'`.
 ```js
-const fetch = async(key) =>{
- return await store.get(key)
-}
+const data = store.get(key)
 ```
-2. The put method is also an async method used to store the {key , value}  pair in the cache. It returns nothing.
+2. The put method stores the {key , value} pair in the cache. It returns `true`, or `false` if the data could not fit.
 ```js
-const insert = async(key ,data) =>{
- await store.put(key , data)
- return;
-}
+const stored = store.put(key , data)
 ```
-3. The reset method allows the user to reset the cache .It flushes all the keys and resets the metrics and policy specific data.
+3. The reset method allows the user to reset the cache .It flushes all the keys and resets the metrics. The policy and the time to live stay the same.
 ```js
 store.reset()
 ```
@@ -106,6 +93,11 @@ store.reset()
 ```js 
 let keyList = store.keys()
 console.log(keyList)
+```
+
+5. The delete method removes a key. It returns `true` if the key was there.
+```js
+store.delete(key)
 ```
 
 ### 6. Metrics 

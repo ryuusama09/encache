@@ -1,15 +1,14 @@
-import memory from './memory/module';
+import Memory from './memory/module';
 import monitor from './metrics/metric';
 import Logger from './logger/logger';
 interface CacheOptions {
     size?: number;
-    compression?: string;
     policy?: string;
+    expiry?: number;
 }
 declare class Cache {
     size: number;
-    memory: memory;
-    private compressor;
+    memory: Memory;
     monitor: monitor;
     private policy;
     logger: Logger;
@@ -17,11 +16,11 @@ declare class Cache {
     safe(data: any): boolean;
     reset(): void;
     keys(): string[];
-    setCompression(method: any): void;
     setPolicy(policy: any): void;
     setTTL(ttl: number): void;
-    put(key: string, data: any): Promise<void>;
-    get(key: string): Promise<any>;
+    put(key: string, data: any): boolean;
+    get(key: string): any;
+    delete(key: string): boolean;
     hitRatio(): any;
     missRatio(): any;
     memoryConsumption(): any;

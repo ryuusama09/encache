@@ -1,192 +1,92 @@
-// This file is the entry point for the cache module.
 
-// const policyFactory = require('./policy/policy')
-// const memory = require('./memory/module')
-// const monitor = require('./metrics/metric')
-// const { compressorFactory, Compressor } = require('./encoding/encoder')
-// const Logger = require('./logger/logger')
-// const FIFO = require('./policy/fifo')
-// const sizeof = require('object-sizeof')
-
-// class cache {
-//     constructor(size = 5000) {
-//         this.size = size
-//         this.memory = new memory(size)
-//         this.compressor = new Compressor()
-//         this.monitor = new monitor(this.memory)
-//         this.policy = new FIFO(this.memory, this.monitor)
-//         this.logger = new Logger({},this.monitor)
-//     }
-//     safe(data){
-//         return sizeof(data) <= this.memory.maxmemory
-//     }
-//     reset(){
-//         delete this.memory
-//         this.memory = new memory(this.size)
-//         delete this.monitor
-//         this.monitor = new monitor(this.memory)
-//         const type = this.policy.type()
-//         delete this.policy
-//         this.policy = policyFactory.create(type , this.memory , this.monitor , this.logger)
-//     }
-//     keys(){
-//         return this.policy.keys()
-//     }
-//     setCompression(method) {
-//         try {
-//             this.compressor = compressorFactory.create(method)
-//         } catch (e) {
-//            console.error(e)
-//         }
-//     }
-//     setPolicy(policy) {
-//         try{
-//             this.policy = policyFactory.create(policy, this.memory, this.monitor , this.logger)
-//         } catch(err){
-//            this.logger.log(err , "error")
-//         }   
-//     }
-//     setTTL(ttl) {
-//         try {
-//             if (this.policy.type() !== 'TTL') { throw new Error('policy not set to TTL') }
-//             this.policy.setTTL(ttl)
-//         } catch (err) {
-//             this.logger.log(err , "error")
-//         }
-
-//     }
-//     async put(key, data) {
-//         try{
-//         this.monitor.reference()
-//         if(!this.safe(data)){throw new Error("Data size exceeds cache size")}
-//         data = await this.compressor.compress(data)
-//         await this.policy.put(key, data)
-//         }catch(err){
-//             this.logger.log(err, "error")
-//         }
-//     }
-//     async get(key) {
-//         this.monitor.reference()
-//         let data = await this.policy.get(key)
-//         return await this.compressor.decompress(data)
-//     }
-//     hitRatio() {
-//         return this.monitor.hitRatio()
-//     }
-//     missRatio() {
-//         return this.monitor.missRatio()
-//     }
-//     memoryConsumption() {
-//         return this.monitor.memoryConsumption()
-//     }
-//     fillRate() {
-//         return this.monitor.fillRate()
-//     }
-//     evictionRate() {
-//         return this.monitor.evictionRate()
-//     }
-//     show() {
-//         this.logger.show()
-//     }
-
-
-
-// }
-// module.exports = cache
-
-import memory from './memory/module';
+import Memory from './memory/module';
 import monitor from './metrics/metric';
-import { compressorFactory, Compressor } from './encoding/encoder';
 import Logger from './logger/logger';
-import {FIFO , policyFactory} from './policy/index';
-import sizeof from 'object-sizeof';
+import Policy from './policy/base';
+import { FIFO, policyFactory } from './policy/index';
+
+const DEFAULT_TTL = 3600 * 1000; // one hour, used by the TTL policy when no expiry is given
 
 interface CacheOptions {
-  size?: number,
-  compression? : string,
-  policy? : string
+  size?: number;   // memory limit in bytes
+  policy?: string;
+  expiry?: number; // ttl in milliseconds for every entry, leave out to never expire
 }
 
- class Cache {
-  
+// Thin front of the library: it only calls Memory, and reports to the monitor and logger.
+class Cache {
   public size: number;
-  public memory: memory;
-  private compressor: Compressor;
+  public memory: Memory;
   public monitor: monitor;
-  private policy: any;
+  private policy: Policy;
   public logger: Logger;
 
   constructor(options: CacheOptions = {}) {
     this.size = options.size || 5000;
-    this.memory = new memory({limit : this.size});
-    this.setCompression(options.compression);
+    this.policy = new FIFO();
+    this.memory = new Memory({
+      limit: this.size,
+      policy: this.policy,
+      expiry: options.expiry,
+      onEvict: () => this.monitor.evict(),
+    });
     this.monitor = new monitor(this.memory);
     this.logger = new Logger({}, this.monitor);
-    this.setPolicy(options.policy);
+    if (options.policy) {
+      this.setPolicy(options.policy);
+    }
   }
 
   safe(data: any): boolean {
-    return sizeof(data) <= this.memory.maxmemory;
+    return this.memory.isSafe(data);
   }
 
   reset(): void {
-    delete this.memory;
-    this.memory = new memory({limit : this.size});
-    delete this.monitor;
-    this.monitor = new monitor(this.memory);
-    const type = this.policy.type();
-    delete this.policy;
-    this.policy = this.setPolicy(type);
+    this.memory.clear();
+    this.monitor.reset();
   }
 
   keys(): string[] {
-    return this.policy.keys();
-  }
-
-  setCompression(method: any): void {
-    try {
-      this.compressor = compressorFactory.create(method);
-    } catch (e) {
-      console.error(e);
-    }
+    return this.memory.keys();
   }
 
   setPolicy(policy: any): void {
     try {
-      this.policy = policyFactory.create(policy,{ memory : this.memory,monitor : this.monitor,logger: this.logger});
+      this.policy = policyFactory.create(policy);
+      this.memory.setPolicy(this.policy);
+      if (this.policy.type() === 'TTL' && !this.memory.getTTL()) {
+        this.memory.setTTL(DEFAULT_TTL);
+      }
     } catch (err) {
       this.logger.log(err, "error");
     }
   }
 
   setTTL(ttl: number): void {
-    try {
-      if (this.policy.type() !== 'TTL') {
-        throw new Error('policy not set to TTL');
-      }
-      this.policy.setTTL(ttl);
-    } catch (err) {
-      this.logger.log(err, "error");
-    }
+    this.memory.setTTL(ttl);
   }
 
-  async put(key: string, data: any): Promise<void> {
-    try {
-      this.monitor.reference();
-      if (!this.safe(data)) {
-        throw new Error("Data size exceeds cache size");
-      }
-      data = await this.compressor.compress(data);
-      await this.policy.put(key, data);
-    } catch (err) {
-      this.logger.log(err, "error");
-    }
-  }
-
-  async get(key: string): Promise<any> {
+  put(key: string, data: any): boolean {
     this.monitor.reference();
-    let data = await this.policy.get(key);
-    return await this.compressor.decompress(data);
+    const stored = this.memory.set(key, data);
+    if (!stored) {
+      this.logger.log(`Cannot insert ${key}, not enough space in the cache`, "error");
+    }
+    return stored;
+  }
+
+  get(key: string): any {
+    this.monitor.reference();
+    const entry = this.memory.get(key);
+    if (!entry) {
+      return 'key not found';
+    }
+    this.monitor.hit();
+    return entry.value;
+  }
+
+  delete(key: string): boolean {
+    return this.memory.delete(key);
   }
 
   hitRatio(): any {
@@ -214,6 +114,4 @@ interface CacheOptions {
   }
 }
 
-export = Cache; 
-
-
+export = Cache;

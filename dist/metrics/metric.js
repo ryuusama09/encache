@@ -1,8 +1,19 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 class Monitor {
+    memory; // Assuming memory is the Memory instance
+    hits;
+    references;
+    evictions;
+    accessTime;
     constructor(memory) {
         this.memory = memory;
+        this.hits = 0;
+        this.references = 0;
+        this.evictions = 0;
+        this.accessTime = 0;
+    }
+    reset() {
         this.hits = 0;
         this.references = 0;
         this.evictions = 0;
@@ -27,13 +38,13 @@ class Monitor {
         return (1 - Number(this.hitRatio())).toFixed(3);
     }
     memoryConsumption() {
-        return this.memory.current;
+        return this.memory.getCurrentMemory();
     }
     // latency(): number {
     //   return ((1.0 * this.accessTime) / this.references);
     // }
     fillRate() {
-        return ((1.0 * this.memory.current) / this.memory.maxmemory).toFixed(3);
+        return ((1.0 * this.memory.getCurrentMemory()) / this.memory.maxmemory).toFixed(3);
     }
     evictionRate() {
         return ((1.0 * this.evictions) / this.references).toFixed(3);

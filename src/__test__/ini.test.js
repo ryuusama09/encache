@@ -18,21 +18,19 @@ describe('Cache Initialization', () => {
         test('initializing policy module for cache', () => {
             expect(store.policy.type()).toBe('FIFO');
         });
-        test('initializing compressor module for cache', () => {
-            expect(store.compressor).toBeDefined();
-        });
         test('setting up the policy module', () => {
             store.setPolicy('FIFO');
             expect(store.policy.type()).toBe('FIFO');
         });
-        test('ensure that ttl cannot be setup if policy is not TTL', () => {
+        test('ensure that ttl can be set with any policy', () => {
             store.setPolicy('FIFO');
-            expect(() => store.setTTL(1000)).not.toThrowError();
+            store.setTTL(1000);
+            expect(store.memory.getTTL()).toBe(1000);
         });
         test('ensure that ttl is set to the desired value', () => {
             store.setPolicy('TTL');
             store.setTTL(1000);
-            expect(store.policy.validity).toBe(1000);
+            expect(store.memory.getTTL()).toBe(1000);
         });
 
 

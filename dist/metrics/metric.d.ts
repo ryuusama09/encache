@@ -5,6 +5,7 @@ declare class Monitor {
     private evictions;
     private accessTime;
     constructor(memory: any);
+    reset(): void;
     hit(): void;
     reference(): void;
     evict(): void;
