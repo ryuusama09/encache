@@ -1,175 +1,217 @@
-![image](https://github.com/user-attachments/assets/608f2841-7a0f-400e-8370-d7c8dc24e37c)  
+![image](https://github.com/user-attachments/assets/608f2841-7a0f-400e-8370-d7c8dc24e37c)
 
 [![npm version](https://badge.fury.io/js/encache.svg)](https://badge.fury.io/js/encache)
 ![NPM License](https://img.shields.io/npm/l/encache)
 ![NPM Downloads](https://img.shields.io/npm/dy/encache)
 ![GitHub commit activity (branch)](https://img.shields.io/github/commit-activity/m/ryuusama09/encache/main)
 
+# encache
 
-#### A lightweight , Inmemory Cache for your Nodejs Server. <br/>
-1. Quick replacement for inmemory caches like memcache or redis
-2. No need to setup a cache server 
-3. 2 lines of code required to setup the cache 
-
-## Documentation 
-### 
-### 1. Downloading and importing the Encache Library
-####
-```bash
- npm install encache
-```
-To check the version of encache installed , use 
+An in-memory cache for Node.js with a memory limit, 6 eviction policies and built-in hit-rate metrics.
+**Find out which eviction policy suits your traffic**, and switch to it without restarting.
 
 ```bash
- npx encache --version
+npm install encache
 ```
 
-Now to import the cache object , use 
 ```js
-//commonjs
-const Cache = require('encache')
+const Cache = require('encache')   // or: import Cache from 'encache'
+
+const store = new Cache({ size: 50_000_000, policy: 'LRU', expiry: 60_000 })
+store.put('user:1', { name: 'Asha' })
+store.get('user:1')                // { name: 'Asha' }
+store.get('user:2')                // 'key not found'
 ```
-#### or
-```js
-//esmodule import
-import Cache from 'encache'
- ```
 
+> **Always set `size`.** It is the memory limit in bytes, and the default is only 5000.
+> With the default, a few dozen small records are enough to start evicting.
 
-### 2. Creating the cache instance 
-by default the cache object reserves 5000 bytes as max memory limit .    
-User can provide custom memory limit to their cache according to performance needs .  
-The cache can be initiated by providing a set of options which are not compulsory.
+encache lives inside one Node.js process. It does not share data between processes or servers, and the
+data is gone after a restart. If you need either, use Redis or Memcached.
+
+## How it compares
+
+| | encache | [node-cache](https://www.npmjs.com/package/node-cache) 5.1 | [lru-cache](https://www.npmjs.com/package/lru-cache) 11 |
+|---|---|---|---|
+| Limit | bytes, estimated for you | number of keys | number of entries, or a size you calculate |
+| When full | evicts, using the policy you chose | throws an error | evicts the least recently used |
+| Eviction policies | 6, can change while running | none | LRU |
+| Time to live | one for the whole cache | per key | per key |
+| Loads missing values for you | no | no | yes (`fetchMethod`) |
+| Hit rate | `hitRatio()` | hit and miss counts in `getStats()` | build your own from its metrics events |
+| `get` returns | the stored object | a copy by default | the stored object |
+| Typed values in TypeScript | no, `get` returns `any` | yes | yes |
+| Dependencies | `log4js`, `object-sizeof` | `clone` | none |
+
+Choose **encache** to compare policies on your own traffic, or to cap memory without writing a size function.
+Choose **lru-cache** if you know you want LRU, or need a time to live per key or async loading.
+
+## Benchmarks
+
+Ryzen 5 3600XT, Node 22, in a Linux VM. The
+[full results](https://github.com/ryuusama09/encache/blob/main/bench/results.md) and the
+[script](https://github.com/ryuusama09/encache/blob/main/bench/bench.js) are in the repository.
+
+**Hit rate**, with room for 10% of the data and a few keys much more popular than the rest:
+
+| LFU | LRU | FIFO | RANDOM |
+|---:|---:|---:|---:|
+| 75.1% | 68.4% | 64.1% | 64.1% |
+
+Your traffic will give different numbers.
+
+**Reads**, 100,000 keys, average time per `get` (two sessions):
+
+| Library | ns |
+|---|---:|
+| plain `Map` | 44 to 45 |
+| node-cache, cloning off | 87 to 105 |
+| encache 2, FIFO | 146 to 177 |
+| encache 1.1.1 | 1996 to 2028 |
+
+**Where encache is slow**
+
+- node-cache with cloning off reads faster, as the table shows.
+- `put` measures the whole value, so large nested objects are expensive. A 1 MB nested object takes about
+  9 ms and blocks Node while it runs. A 1 MB string or Buffer takes under 1 µs.
+- LFU gives the best hit rate here but has the slowest reads: 536 ns on average, against 200 ns for LRU.
+
+lru-cache has not been benchmarked against encache yet.
+
+## Creating a cache
+
 ```js
-const options = {
-  size : 5000,
-  policy : "LRU",
-  expiry : 60000 // time to live in milliseconds, leave it out to never expire
+const store = new Cache({
+  size: 50_000_000,  // memory limit in bytes, default 5000
+  policy: 'LRU',     // default 'FIFO'
+  expiry: 60_000     // time to live in milliseconds, leave it out to never expire
+})
+```
+
+The size of a value is an estimate from [`object-sizeof`](https://www.npmjs.com/package/object-sizeof).
+Keys and the cache's own bookkeeping are not counted, so real memory use is higher than the limit.
+
+## Eviction policies
+
+| Policy | What goes first when the cache is full |
+|---|---|
+| `FIFO` | the oldest key (default) |
+| `LRU` | the key that was not used for the longest time |
+| `LFU` | the least often used key |
+| `RANDOM` | any key |
+| `TTL` | the oldest key. Also sets a time to live of one hour if you have not set one |
+| `NO_EVICTION` | nothing, so `put` returns `false` when the cache is full |
+
+You can switch at any time, and the stored data stays:
+
+```js
+store.setPolicy('LFU')
+```
+
+An unknown name logs an error and keeps the current policy.
+
+### Finding the best policy for your traffic
+
+Replay the same list of keys, for example from your access logs, against each policy:
+
+```js
+for (const policy of ['FIFO', 'LRU', 'LFU', 'RANDOM']) {
+  const store = new Cache({ size: 50_000_000, policy })
+  let hits = 0
+  for (const key of keys) {
+    if (store.get(key) !== 'key not found') hits++
+    else store.put(key, load(key))
+  }
+  console.log(policy, (100 * hits / keys.length).toFixed(1) + '%')
 }
-const store = new Cache(options)
 ```
-or
+
+## Time to live
 
 ```js
-//initiating cache with default values
-const store = new Cache({})
+store.setTTL(1000)   // milliseconds
 ```
 
+One time to live is shared by every key and works with every policy. It counts from the last time a key was
+written, and reading does not extend it. There is no background timer: an expired key is never returned, but
+its memory is only freed when the key is next used or evicted.
 
-### 3. Set the cache policy 
-#### currently five policies are available :
-1. FIFO -> Standard Queue based first in , first out policy . Used as the default policy. 
-2. Lazy-TTL -> Lazily checks for the volatile keys based on their time to live.
-3. LRU -> Least recently used keys are evicted first.
-4. Random Eviction -> Randomly Evicts the keys.
-5. No Eviction -> Does not evict any keys if the cache memory limit is being exceeded.
-6. LFU -> Evicts the least frequently used keys. 
- 
-```js
-store.setPolicy('FIFO')
-```
-### 4. Set the time to live
-#### One time to live (in milliseconds) is shared by every key, and it works with any policy.
-#### It counts from the last time a key was written. If you use the TTL policy without setting one, it is one hour.
-```js
- //every key expires 1000 ms after it was written
- store.setTTL(1000)
-```
+## Methods
 
-### 5. Usage of cache methods to manage your data store
- 1. The get method returns the data stored on a key, or `'key not found'`.
-```js
-const data = store.get(key)
-```
-2. The put method stores the {key , value} pair in the cache. It returns `true`, or `false` if the data could not fit.
-```js
-const stored = store.put(key , data)
-```
-3. The reset method allows the user to reset the cache .It flushes all the keys and resets the metrics. The policy and the time to live stay the same.
-```js
-store.reset()
-```
-4. The keys method returns a list of all the available keys in the cache store
-```js 
-let keyList = store.keys()
-console.log(keyList)
-```
+| Method | Returns |
+|---|---|
+| `put(key, value)` | `true`, or `false` if the value could not fit |
+| `get(key)` | the value, or the string `'key not found'` |
+| `delete(key)` | `true` if the key was there |
+| `keys()` | a list of the keys that have not expired |
+| `reset()` | nothing. Removes every key and resets the metrics, but keeps the policy and time to live |
+| `setPolicy(name)` | nothing |
+| `setTTL(ms)` | nothing |
 
-5. The delete method removes a key. It returns `true` if the key was there.
-```js
-store.delete(key)
-```
+`get` returns the stored object itself, not a copy. If you change it, you change what is in the cache.
 
-### 6. Metrics 
-The following methods are 
-1. Hit Ratio: calculated as (number of hits / number of references).
-returns a floating point value 
- ```js
- return store.hitRatio()
- ```  
-2. Miss Ratio: calculated as 1 - hitRatio
-returns a floating point value 
- ```js
- return store.missRatio()
- ```  
-3. Memory Consumption: Returns the approximate current size of the cache in bytes 
-returns an Integer value 
- ```js
- return store.memoryConsumption()
- ```  
-4. Fill Rate: The ratio of cache filled . calculated as (current memory/ max memory limit) 
-returns a floating point value 
-  ```js 
-  return store.fillRate()
-  ```
-5. Eviction Rate: The rate at which keys are evicted 
-returns a floating point value 
-  ```js
-  return store.evictionRate()
-  ```
-6. show: It logs all the metrics in console by default . 
-```js
-store.show()
-```
+## Metrics
 
-### 7. Logger
-Encache provides an in-house logger to trace the cache , its performance and key movements in a file ```logs/app.log ```.
-For now the logger has been kept closely to cache's scope only and ,however in later iterations we will 
-make it user centric and more suitable for user's custom logging needs.
-Currently , you can:
-1. Set the file logging level (FLL) for your cache. 
-Options
-  - warn
-  - info
-  - error
-  - debug
-  - off
-  - all 
+| Method | Meaning |
+|---|---|
+| `hitRatio()` | hits / (calls to `get` + calls to `put`) |
+| `missRatio()` | 1 - `hitRatio()` |
+| `evictionRate()` | evicted and expired keys / (calls to `get` + calls to `put`) |
+| `fillRate()` | memory used / memory limit |
+| `memoryConsumption()` | estimated bytes stored, as a number |
+| `show()` | prints all of them to the console |
+
+The ratios are strings with three decimals, such as `'0.750'`, and `'NaN'` before the first call.
+
+**`put` counts too**, so `hitRatio()` is lower than the share of reads that hit. If 3 of 4 reads hit and the
+miss is then stored, it shows `'0.600'`, not `'0.750'`. It is still fine for comparing policies on the same
+traffic. For the exact rate, count hits yourself as in the example above.
+
+## Logging
+
+Errors, such as a value that does not fit, are printed to the console. To also write them to `logs/app.log`:
 
 ```js
-store.logger.configureFLL(option)
+store.logger.configureFLL('info')   // all, debug, info, warn, error or off
 ```
-### 8. Tests
-Encache uses JEST testing framework to develop its core unit tests. The code coverage as of now 
-is very low , but is expected to be gradually improved 
-To run the tests , use the following command 
 
- 1. without coverage report
+encache uses `log4js` and configures it when a cache is created. If your app uses `log4js` too, configure
+yours after creating the cache.
 
- ```bash
- npm run test
- ```
+## Moving from node-cache
 
- 2. with coverage report
+| node-cache | encache |
+|---|---|
+| `new NodeCache({ stdTTL: 60 })`, in seconds | `new Cache({ size: 50_000_000, expiry: 60_000 })`, in milliseconds |
+| `maxKeys: 1000`, throws when full | `size` in bytes, evicts when full |
+| `set(key, value)` | `put(key, value)` |
+| `set(key, value, ttl)` | no equivalent, the time to live is shared |
+| `get(key)` gives `undefined` on a miss | `get(key)` gives `'key not found'` |
+| `get(key)` gives a copy | `get(key)` gives the stored object |
+| `del(key)` | `delete(key)` |
+| `flushAll()` | `reset()` |
 
- ```bash
-  npm run test-coverage
+## Upgrading from encache 1.x
+
+- `put` and `get` are no longer async. `await` on them still works, but `.then()` does not.
+- Compression is gone, so remove `setCompression()` and the `compression` option.
+- `put` now returns `true` or `false`.
+
+## Changes in 2.0.1
+
+- The install is about 1.5 MB instead of 43 MB, because `ts-node` is no longer installed with it.
+- Creating a cache no longer creates `logs/app.log`, which crashed on read-only disks. The file is made when
+  you turn on file logging.
+- The license in `package.json` now says MIT, the same as the `LICENSE` file.
+
+## Development
+
+```bash
+npm install
+npm test
+npm run build
 ```
-##THANK YOU FOR READING PATIENTLY 
 
+## License
 
-
-
-
-
-
+[MIT](https://github.com/ryuusama09/encache/blob/main/LICENSE)

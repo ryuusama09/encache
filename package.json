@@ -1,15 +1,31 @@
 {
   "dependencies": {
     "log4js": "^6.9.1",
-    "object-sizeof": "^2.6.5",
-    "ts-node": "^10.9.2"
+    "object-sizeof": "^2.6.5"
   },
   "name": "encache",
-  "description": "overly lightweight inmemory cache for your nodejs server",
-  "version": "1.1.1",
+  "description": "In-memory cache for Node.js with a memory limit, 6 eviction policies and built-in hit-rate metrics.",
+  "keywords": [
+    "cache",
+    "caching",
+    "in-memory",
+    "memory-cache",
+    "lru",
+    "lfu",
+    "fifo",
+    "ttl",
+    "eviction",
+    "hit-rate",
+    "typescript"
+  ],
+  "version": "2.0.1",
   "repository": {
     "type": "git",
     "url": "https://github.com/ryuusama09/encache"
+  },
+  "homepage": "https://github.com/ryuusama09/encache#readme",
+  "bugs": {
+    "url": "https://github.com/ryuusama09/encache/issues"
   },
   "compilerOptions": {
     "module": "commonjs"
@@ -19,19 +35,25 @@
   ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "bin"
+  ],
   "bin": {
     "encache": "bin/encache.js"
   },
   "scripts": {
+    "build": "tsc",
     "server": "tsc && node dist/test.js",
     "test": "jest  __test__",
     "test-coverage": "jest --coverage __test__",
     "lint": "eslint .",
     "lint-fix": "eslint --fix ",
-    "compile": "ts-node src/index.ts"
+    "compile": "ts-node src/index.ts",
+    "prepublishOnly": "npm run build && npm test"
   },
   "author": "@ryuusama09 , @dedsec_29",
-  "license": "ISC",
+  "license": "MIT",
   "devDependencies": {
     "@types/body-parser": "^1.19.5",
     "@types/express": "^4.17.21",
@@ -53,6 +75,7 @@
     "perf_hooks": "^0.0.1",
     "prettier": "^3.3.3",
     "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
     "typescript": "^5.5.4",
     "webpack": "^5.93.0"
   },

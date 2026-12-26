@@ -10,6 +10,7 @@ declare class Logger {
     private logger;
     private monitor;
     constructor(options: LoggerOptions, monitor: any);
+    private configureAppenders;
     configureFLL(option: string): void;
     log(message: any, level: string): void;
     show(): void;

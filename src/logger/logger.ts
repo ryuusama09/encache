@@ -20,22 +20,29 @@ class Logger {
     this.monitor = monitor;
     this.logger = {};
 
-    log4js.configure({
-      appenders: {
-        console: { type: 'console' },
-        file: { type: 'file', filename: this.logFilePath }
-      },
-      categories: {
-        default: { appenders: ['console'], level: 'info' },
-        files: { appenders: ['file'], level: 'off' }
-      }
-    });
+    this.configureAppenders(false);
 
     this.logger['console'] = log4js.getLogger('default');
     this.logger['file'] = log4js.getLogger('files');
   }
 
+  // Opening the log file creates its folder, which crashes on a read-only disk,
+  // so the file is only opened once somebody asks for file logging.
+  private configureAppenders(withFile: boolean): void {
+    log4js.configure({
+      appenders: {
+        console: { type: 'console' },
+        ...(withFile && { file: { type: 'file', filename: this.logFilePath } })
+      },
+      categories: {
+        default: { appenders: ['console'], level: 'info' },
+        files: { appenders: [withFile ? 'file' : 'console'], level: 'off' }
+      }
+    });
+  }
+
   configureFLL(option: string): void {
+    this.configureAppenders(option.toLowerCase() !== 'off');
     this.logger['file'].level = option;
   }
 

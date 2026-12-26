@@ -1,8 +1,9 @@
 // Benchmarks for encache. Build first, then run:
 //
 //   npx tsc
-//   node bench/bench.js            full run, about 3 minutes
+//   node bench/bench.js            full run, 5 to 10 minutes
 //   node bench/bench.js get        one scenario only
+//   node bench/bench.js evict LRU  one policy only
 //
 // Every scenario runs in its own fresh process, RUNS times, so one scenario cannot
 // change how V8 optimises the next. The tables show the median run, and the lowest
@@ -174,8 +175,8 @@ const scenarios = {
     probe.reset();
 
     const cache = new Cache({ size: limit, policy });
-    const order = zipf(records, 1_500_000, 0.99, 3);
-    const warm = 500_000;
+    const order = zipf(records, 600_000, 0.99, 3);
+    const warm = 200_000;
     let hits = 0;
     let peak = 0;
     const request = (i) => {
@@ -252,7 +253,8 @@ function main() {
   console.log(`${os.cpus()[0].model.trim()}, ${os.type()} ${os.release()}, Node ${process.version}, ${RUNS} runs each\n`);
   for (const name of process.argv[2] ? [process.argv[2]] : Object.keys(scenarios)) {
     console.log(`## ${name}\n`);
-    variants[name].forEach((variant, row) => {
+    const wanted = variants[name].filter((variant) => variant.startsWith(process.argv[3] || ''));
+    wanted.forEach((variant, row) => {
       const runs = Array.from({ length: RUNS }, () =>
         JSON.parse(execFileSync(process.execPath, ['--max-old-space-size=2048', __filename, '--child', name, variant], { encoding: 'utf8' })));
       const columns = Object.keys(runs[0]);
