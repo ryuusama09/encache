@@ -10,16 +10,21 @@ const DEFAULT_TTL = 3600 * 1000; // one hour, used by the TTL policy when no exp
 interface CacheOptions {
   size?: number;   // memory limit in bytes
   policy?: string;
-  expiry?: number; // ttl in milliseconds for every entry, leave out to never expire
+  expiry?: number; 
+  loader ?: callback
+  // ttl in milliseconds for every entry, leave out to never expire
 }
-
+type callback = (param : string) => any
 // Thin front of the library: it only calls Memory, and reports to the monitor and logger.
 class Cache {
+ 
   public size: number;
   public memory: Memory;
   public monitor: monitor;
   private policy: Policy;
   public logger: Logger;
+  private requests : Map<string , Promise<any>>;
+  private loader : callback
 
   constructor(options: CacheOptions = {}) {
     this.size = options.size || 5000;
@@ -32,6 +37,8 @@ class Cache {
     });
     this.monitor = new monitor(this.memory);
     this.logger = new Logger({}, this.monitor);
+    this.requests = new Map<string , Promise<any>>();
+    this
     if (options.policy) {
       this.setPolicy(options.policy);
     }
@@ -83,6 +90,34 @@ class Cache {
     }
     this.monitor.hit();
     return entry.value;
+  }
+ 
+  async lazyGet( key: string , load: callback | undefined = this.loader ) : Promise <any> {
+    const answer = this.memory.get(key)
+    this.monitor.reference
+    if(answer){
+      this.monitor.hit
+      return Promise.resolve(answer);
+    }
+    const fetching = this.requests.get(key);
+    if(fetching){
+      // already in progress 
+      return fetching
+    }
+     if (!load) return Promise.reject(new Error('No loader set'));
+    const promise = Promise.resolve()
+                    .then(()=>load(key))
+                    .then((value) => {
+                      // store it only if nobody changed the key meanwhile
+                      if (this.requests.get(key) === promise) this.put(key, value);
+                      return value;
+                    })
+                    .finally(() => {
+                      // has been resolved now . remove it from my map...
+                      if (this.requests.get(key) === promise) this.requests.delete(key);
+                    });
+    this.requests.set(key , promise)
+    return promise;
   }
 
   delete(key: string): boolean {
