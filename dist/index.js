@@ -72,7 +72,7 @@ class Cache {
         this.monitor.reference();
         const entry = this.memory.get(key);
         if (!entry) {
-            return 'key not found';
+            return null;
         }
         this.monitor.hit();
         return entry.value;
