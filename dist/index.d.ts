@@ -5,13 +5,17 @@ interface CacheOptions {
     size?: number;
     policy?: string;
     expiry?: number;
+    loader?: callback;
 }
+type callback = (param: string) => any;
 declare class Cache {
     size: number;
     memory: Memory;
     monitor: monitor;
     private policy;
     logger: Logger;
+    private requests;
+    private loader;
     constructor(options?: CacheOptions);
     safe(data: any): boolean;
     reset(): void;
@@ -20,6 +24,7 @@ declare class Cache {
     setTTL(ttl: number): void;
     put(key: string, data: any): boolean;
     get(key: string): any;
+    lazyGet(key: string, load?: callback | undefined): Promise<any>;
     delete(key: string): boolean;
     hitRatio(): any;
     missRatio(): any;

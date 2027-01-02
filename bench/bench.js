@@ -181,7 +181,7 @@ const scenarios = {
     let peak = 0;
     const request = (i) => {
       const name = names[order[i]];
-      if (cache.get(name) !== 'key not found') hits++;
+      if (cache.get(name) !== null) hits++;
       else use(cache.put(name, values[order[i]]));
       peak = Math.max(peak, cache.memoryConsumption());
     };
@@ -191,6 +191,33 @@ const scenarios = {
     if (peak > limit) throw new Error('went over the memory limit');
     return { 'hit %': (100 * hits) / (order.length - warm), 'us per request': mean / 1000, 'limit MB': limit / 2 ** 20, 'peak MB': peak / 2 ** 20 };
   },
+};
+
+// lazyGet with the value already stored, and with a loader that answers at once, so the
+// miss is only the library's own cost. `get` is the same read without a promise.
+scenarios.lazy = async (kind) => {
+  const count = 200_000;
+  const names = keyNames(count);
+  const cache = new Cache({ size: HUGE, policy: 'LRU' });
+  const value = { id: 1, name: 'User 1' };
+  let loads = 0;
+  const load = () => { loads++; return value; };
+  const timed = async () => {
+    if (kind === 'get') return average(count, (i) => use(cache.get(names[i])));
+    const start = process.hrtime.bigint();
+    for (let i = 0; i < count; i++) use(await cache.lazyGet(names[i], load));
+    return Number(process.hrtime.bigint() - start) / count;
+  };
+  const prepare = () => {
+    if (kind === 'lazyGet miss') cache.reset();
+    else names.forEach((name) => cache.put(name, value));
+  };
+  for (let i = 0; i < 3; i++) { prepare(); await timed(); } // warm up
+  prepare();
+  loads = 0;
+  const mean = await timed();
+  if (loads !== (kind === 'lazyGet miss' ? count : 0)) throw new Error('wrong number of loads');
+  return { 'ns per call': mean };
 };
 
 // The same small reads on this version, the version on npm, node-cache and
@@ -228,6 +255,7 @@ const variants = {
   size: ['object 1', 'object 8', 'object 80', 'object 800', 'object 8000', 'string 1000000', 'buffer 1000000'],
   evict: ['FIFO', 'LRU', 'LFU', 'RANDOM'].flatMap((p) => [1_000, 10_000, 100_000].map((n) => `${p} ${n}`)),
   traffic: ['FIFO', 'LRU', 'LFU', 'RANDOM'],
+  lazy: ['get', 'lazyGet hit', 'lazyGet miss'],
   compare: ['encache', 'encache 1.1.1', 'node-cache', 'Map'].filter((name) =>
     name === 'encache 1.1.1' ? installed('encache-old') : name !== 'node-cache' || installed('node-cache')),
 };

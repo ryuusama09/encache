@@ -27,7 +27,7 @@ class Cache {
   private loader : callback
 
   constructor(options: CacheOptions = {}) {
-    this.size = options.size || 5000;
+    this.size = options.size || 5000_000; //5 MB default ... 
     this.policy = new FIFO();
     this.memory = new Memory({
       limit: this.size,
@@ -38,7 +38,7 @@ class Cache {
     this.monitor = new monitor(this.memory);
     this.logger = new Logger({}, this.monitor);
     this.requests = new Map<string , Promise<any>>();
-    this
+    this.loader = options.loader || undefined;
     if (options.policy) {
       this.setPolicy(options.policy);
     }
@@ -49,6 +49,7 @@ class Cache {
   }
 
   reset(): void {
+    this.requests.clear();
     this.memory.clear();
     this.monitor.reset();
   }
@@ -74,6 +75,7 @@ class Cache {
   }
 
   put(key: string, data: any): boolean {
+    this.requests.delete(key);  
     this.monitor.reference();
     const stored = this.memory.set(key, data);
     if (!stored) {
@@ -84,20 +86,20 @@ class Cache {
 
   get(key: string): any {
     this.monitor.reference();
-    const entry = this.memory.get(key);
-    if (!entry) {
-      return 'key not found';
-    }
+    const entry = this.memory.get(key);  
+    if(!entry){
+      return null;
+    } 
     this.monitor.hit();
     return entry.value;
   }
  
   async lazyGet( key: string , load: callback | undefined = this.loader ) : Promise <any> {
     const answer = this.memory.get(key)
-    this.monitor.reference
+    this.monitor.reference()
     if(answer){
-      this.monitor.hit
-      return Promise.resolve(answer);
+      this.monitor.hit()
+      return Promise.resolve(answer.value);
     }
     const fetching = this.requests.get(key);
     if(fetching){
@@ -121,6 +123,7 @@ class Cache {
   }
 
   delete(key: string): boolean {
+    this.requests.delete(key);  
     return this.memory.delete(key);
   }
 

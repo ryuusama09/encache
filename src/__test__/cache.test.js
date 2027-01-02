@@ -141,7 +141,7 @@ describe('TTL', () => {
         jest.advanceTimersByTime(3600 * 1000 - 1);
         expect(cache.get('a')).toBe(1);
         jest.advanceTimersByTime(1);
-        expect(cache.get('a')).toBe('key not found');
+        expect(cache.get('a')).toBeNull();
     });
 });
 
@@ -151,7 +151,24 @@ describe('Cache', () => {
         expect(cache.put('a', { x: 1 })).toBe(true);
         expect(cache.get('a')).toEqual({ x: 1 });
         expect(cache.delete('a')).toBe(true);
-        expect(cache.get('a')).toBe('key not found');
+        expect(cache.get('a')).toBeNull();
+    });
+
+    test('the default size is 5 MB', () => {
+        expect(new Cache().size).toBe(5_000_000);
+        expect(new Cache().memory.maxmemory).toBe(5_000_000);
+    });
+
+    test('a miss returns null and is not counted as a hit', () => {
+        const cache = new Cache();
+        expect(cache.get('a')).toBeNull();
+        expect(cache.hitRatio()).toBe('0.000');
+    });
+
+    test.each([0, '', false])('a stored %p comes back as it is, not as null', (value) => {
+        const cache = new Cache();
+        cache.put('a', value);
+        expect(cache.get('a')).toBe(value);
     });
 
     test('metrics follow the memory', () => {
