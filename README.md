@@ -7,7 +7,7 @@
 
 # encache
 
-An in-memory cache for Node.js with a memory limit, 6 eviction policies and built-in hit-rate metrics.
+An in-memory cache for Node.js with a memory limit, 6 eviction policies, async loading and built-in hit-rate metrics.
 **Find out which eviction policy suits your traffic**, and switch to it without restarting.
 
 ```bash
@@ -20,11 +20,14 @@ const Cache = require('encache')   // or: import Cache from 'encache'
 const store = new Cache({ size: 50_000_000, policy: 'LRU', expiry: 60_000 })
 store.put('user:1', { name: 'Asha' })
 store.get('user:1')                // { name: 'Asha' }
-store.get('user:2')                // 'key not found'
+store.get('user:2')                // null
+
+// on a miss, load the value and store it
+await store.lazyGet('user:2', (key) => db.find(key))
 ```
 
-> **Always set `size`.** It is the memory limit in bytes, and the default is only 5000.
-> With the default, a few dozen small records are enough to start evicting.
+> **Set `size` to suit your app.** It is the memory limit in bytes, and the default is 5,000,000 (5 MB).
+> When the cache is full, it starts evicting.
 
 encache lives inside one Node.js process. It does not share data between processes or servers, and the
 data is gone after a restart. If you need either, use Redis or Memcached.
@@ -37,14 +40,14 @@ data is gone after a restart. If you need either, use Redis or Memcached.
 | When full | evicts, using the policy you chose | throws an error | evicts the least recently used |
 | Eviction policies | 6, can change while running | none | LRU |
 | Time to live | one for the whole cache | per key | per key |
-| Loads missing values for you | no | no | yes (`fetchMethod`) |
+| Loads missing values for you | yes (`lazyGet`) | no | yes (`fetchMethod`) |
 | Hit rate | `hitRatio()` | hit and miss counts in `getStats()` | build your own from its metrics events |
 | `get` returns | the stored object | a copy by default | the stored object |
 | Typed values in TypeScript | no, `get` returns `any` | yes | yes |
 | Dependencies | `log4js`, `object-sizeof` | `clone` | none |
 
 Choose **encache** to compare policies on your own traffic, or to cap memory without writing a size function.
-Choose **lru-cache** if you know you want LRU, or need a time to live per key or async loading.
+Choose **lru-cache** if you know you want LRU, or need a time to live per key.
 
 ## Benchmarks
 
@@ -82,14 +85,36 @@ lru-cache has not been benchmarked against encache yet.
 
 ```js
 const store = new Cache({
-  size: 50_000_000,  // memory limit in bytes, default 5000
+  size: 50_000_000,  // memory limit in bytes, default 5_000_000
   policy: 'LRU',     // default 'FIFO'
-  expiry: 60_000     // time to live in milliseconds, leave it out to never expire
+  expiry: 60_000,    // time to live in milliseconds, leave it out to never expire
+  loader: (key) => db.find(key)  // optional, used by lazyGet on a miss
 })
 ```
 
 The size of a value is an estimate from [`object-sizeof`](https://www.npmjs.com/package/object-sizeof).
 Keys and the cache's own bookkeeping are not counted, so real memory use is higher than the limit.
+
+## Loading missing values
+
+`lazyGet` returns the stored value. On a miss it calls your loader, stores the result and returns it:
+
+```js
+const store = new Cache({ size: 50_000_000, loader: (key) => db.find(key) })
+
+await store.lazyGet('user:1')                            // uses the loader above
+await store.lazyGet('user:1', (key) => api.fetch(key))   // uses this loader for this call
+```
+
+- The loader gets the key, and can be a normal or an async function.
+- If many calls miss the same key at once, the loader runs once and they all share its result.
+- If the loader fails, every waiting call gets the error. Nothing is stored, and the next call tries again.
+- If you `put`, `delete` or `reset` the key while it is loading, the loaded value is returned but not stored,
+  so it cannot replace newer data.
+- Whatever the loader returns is stored, including `null`.
+- On a miss with no loader, it rejects with `No loader set`.
+
+`lazyGet` always returns a promise. `get` and `put` are not async.
 
 ## Eviction policies
 
@@ -119,7 +144,7 @@ for (const policy of ['FIFO', 'LRU', 'LFU', 'RANDOM']) {
   const store = new Cache({ size: 50_000_000, policy })
   let hits = 0
   for (const key of keys) {
-    if (store.get(key) !== 'key not found') hits++
+    if (store.get(key) !== null) hits++
     else store.put(key, load(key))
   }
   console.log(policy, (100 * hits / keys.length).toFixed(1) + '%')
@@ -141,22 +166,25 @@ its memory is only freed when the key is next used or evicted.
 | Method | Returns |
 |---|---|
 | `put(key, value)` | `true`, or `false` if the value could not fit |
-| `get(key)` | the value, or the string `'key not found'` |
+| `get(key)` | the value, or `null` on a miss |
+| `lazyGet(key, loader?)` | a promise of the value. See [Loading missing values](#loading-missing-values) |
 | `delete(key)` | `true` if the key was there |
 | `keys()` | a list of the keys that have not expired |
 | `reset()` | nothing. Removes every key and resets the metrics, but keeps the policy and time to live |
 | `setPolicy(name)` | nothing |
 | `setTTL(ms)` | nothing |
 
-`get` returns the stored object itself, not a copy. If you change it, you change what is in the cache.
+`get` and `lazyGet` return the stored object itself, not a copy. If you change it, you change what is in the cache.
+
+If you store `null`, `get` cannot tell you whether the key was there.
 
 ## Metrics
 
 | Method | Meaning |
 |---|---|
-| `hitRatio()` | hits / (calls to `get` + calls to `put`) |
+| `hitRatio()` | hits / (calls to `get`, `lazyGet` and `put`) |
 | `missRatio()` | 1 - `hitRatio()` |
-| `evictionRate()` | evicted and expired keys / (calls to `get` + calls to `put`) |
+| `evictionRate()` | evicted and expired keys / (calls to `get`, `lazyGet` and `put`) |
 | `fillRate()` | memory used / memory limit |
 | `memoryConsumption()` | estimated bytes stored, as a number |
 | `show()` | prints all of them to the console |
@@ -164,7 +192,8 @@ its memory is only freed when the key is next used or evicted.
 The ratios are strings with three decimals, such as `'0.750'`, and `'NaN'` before the first call.
 
 **`put` counts too**, so `hitRatio()` is lower than the share of reads that hit. If 3 of 4 reads hit and the
-miss is then stored, it shows `'0.600'`, not `'0.750'`. It is still fine for comparing policies on the same
+miss is then stored, it shows `'0.600'`, not `'0.750'`. The store that `lazyGet` does after a miss counts as a
+`put` as well. It is still fine for comparing policies on the same
 traffic. For the exact rate, count hits yourself as in the example above.
 
 ## Logging
@@ -186,12 +215,21 @@ yours after creating the cache.
 | `maxKeys: 1000`, throws when full | `size` in bytes, evicts when full |
 | `set(key, value)` | `put(key, value)` |
 | `set(key, value, ttl)` | no equivalent, the time to live is shared |
-| `get(key)` gives `undefined` on a miss | `get(key)` gives `'key not found'` |
+| `get(key)` gives `undefined` on a miss | `get(key)` gives `null` |
 | `get(key)` gives a copy | `get(key)` gives the stored object |
 | `del(key)` | `delete(key)` |
 | `flushAll()` | `reset()` |
 
+## Upgrading from encache 2.x
+
+- **`get` returns `null` on a miss**, not the string `'key not found'`. Update any code that checks for that string.
+- The default `size` is 5,000,000 bytes, up from 5000. If you never set `size`, the cache can now use more memory.
+- New: `lazyGet` and the `loader` option.
+
 ## Upgrading from encache 1.x
+
+These changes came in 2.0. Read the section above as well.
+
 
 - `put` and `get` are no longer async. `await` on them still works, but `.then()` does not.
 - Compression is gone, so remove `setCompression()` and the `compression` option.

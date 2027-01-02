@@ -4,7 +4,7 @@
     "object-sizeof": "^2.6.5"
   },
   "name": "encache",
-  "description": "In-memory cache for Node.js with a memory limit, 6 eviction policies and built-in hit-rate metrics.",
+  "description": "In-memory cache for Node.js with a memory limit, 6 eviction policies, async loading and built-in hit-rate metrics.",
   "keywords": [
     "cache",
     "caching",
@@ -16,9 +16,10 @@
     "ttl",
     "eviction",
     "hit-rate",
+    "async-loading",
     "typescript"
   ],
-  "version": "2.0.1",
+  "version": "3.0.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/ryuusama09/encache"
